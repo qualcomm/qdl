@@ -913,6 +913,9 @@ static int qdl_flash(int argc, char **argv)
 		return ret == QDL_ARGS_ERROR;
 	}
 
+	if (!opts.zlp_aware_host && opts.dev_type == QDL_DEVICE_QUD)
+		ux_diex(1, "--no-zlp-aware-host is not supported with the QUD backend");
+
 	qdl = qdl_init(opts.dev_type);
 	if (!qdl) {
 		ret = -1;
@@ -921,6 +924,7 @@ static int qdl_flash(int argc, char **argv)
 
 	qdl->slot = opts.slot;
 	qdl->skipblock_mode = opts.skipblock_mode;
+	qdl->zlp_aware_host = opts.zlp_aware_host;
 
 	if (opts.vip_table_path) {
 		if (opts.vip_generate_dir)

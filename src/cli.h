@@ -18,6 +18,7 @@ enum {
 	OPT_SERIAL,
 	OPT_DISK_IMAGE,
 	OPT_DISK_SIZE,
+	OPT_NO_ZLP_AWARE_HOST
 };
 
 /* Command-line options and flags for a flashing run. */
@@ -37,6 +38,7 @@ struct qdl_opts {
 	bool allow_fusing;
 	bool allow_missing;
 	bool skip_reset;
+	bool zlp_aware_host;
 };
 
 /* Result of qdl_parse_args(). */

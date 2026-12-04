@@ -32,6 +32,7 @@ static struct qdl_device_auto *to_auto(struct qdl_device *qdl)
 
 static void auto_bind_inner(struct qdl_device_auto *wrap, struct qdl_device *inner)
 {
+	inner->zlp_aware_host = wrap->base.zlp_aware_host;
 	wrap->inner = inner;
 	wrap->base.max_payload_size = inner->max_payload_size;
 	if (wrap->chunk_size_set)
@@ -78,6 +79,12 @@ static int auto_open(struct qdl_device *qdl, const char *serial)
 		qud_count = qud_probe_present();
 		if (qud_count > 0 || ret == -EBUSY) {
 			if (qud_dev->open(qud_dev, serial) == 0) {
+				if (!wrap->base.zlp_aware_host) {
+					ux_err("--no-zlp-aware-host is not supported with the QUD backend\n");
+					qud_dev->close(qud_dev);
+					goto fail;
+				}
+
 				qdl_deinit(usb_dev);
 				auto_bind_inner(wrap, qud_dev);
 				return 0;
@@ -160,6 +167,7 @@ struct qdl_device *auto_init(void)
 	wrap->base.close = auto_close;
 	wrap->base.set_out_chunk_size = auto_set_out_chunk_size;
 	wrap->base.max_payload_size = 1048576;
+	wrap->base.zlp_aware_host = true;
 
 	return &wrap->base;
 }
