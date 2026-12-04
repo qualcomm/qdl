@@ -42,13 +42,19 @@ struct firehose_op {
 	unsigned int num_sectors;
 	const char *gpt_partition;
 
-	/* program, erase */
+	/* program, erase, read */
 	unsigned int pages_per_block;
 	unsigned int file_offset;
 	const char *label;
 	bool sparse;
 	unsigned int last_sector;
 	bool is_nand;
+
+	/* read */
+	bool ecc_disabled;
+	bool ecc_disabled_set;
+	bool get_spare;
+	bool get_spare_set;
 
 	unsigned int sparse_chunk_type;
 	uint32_t sparse_fill_value;

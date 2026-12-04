@@ -31,6 +31,7 @@
 void ux_init(void) {}
 void ux_err(const char *fmt, ...) { (void)fmt; }
 void ux_info(const char *fmt, ...) { (void)fmt; }
+void ux_warnx(const char *fmt, ...) { (void)fmt; }
 void ux_log(const char *fmt, ...) { (void)fmt; }
 void ux_debug(const char *fmt, ...) { (void)fmt; }
 void ux_progress(const char *fmt, unsigned int value, unsigned int size, ...)
@@ -149,7 +150,8 @@ static void test_patch_unknown_tag_skipped(void **state)
 }
 
 /* --- read loader (file based) --- */
-static int load_read_file(struct list_head *ops, const char *xml)
+static int load_read_file_opts(struct list_head *ops, const char *xml,
+			       bool disable_ecc, bool read_spare_data)
 {
 	char dir[256];
 	char path[512];
@@ -163,11 +165,18 @@ static int load_read_file(struct list_head *ops, const char *xml)
 	fputs(xml, f);
 	fclose(f);
 
-	ret = read_op_load(ops, path, &no_incdirs);
+
+	ret = read_op_load(ops, path, &no_incdirs, disable_ecc, read_spare_data);
+
 
 	unlink(path);
 	rmdir(dir);
 	return ret;
+}
+
+static int load_read_file(struct list_head *ops, const char *xml)
+{
+	return load_read_file_opts(ops, xml, false, false);
 }
 
 static void test_read_valid(void **state)
@@ -186,6 +195,86 @@ static void test_read_valid(void **state)
 	assert_int_equal(op->type, FIREHOSE_OP_READ);
 	assert_int_equal(op->num_sectors, 10);
 	assert_string_equal(op->filename, "out.img");
+	assert_false(op->ecc_disabled_set);
+	assert_false(op->get_spare_set);
+	free_ops(&ops);
+}
+
+static void test_read_flags(void **state)
+{
+	struct list_head ops = LIST_INIT(ops);
+	struct firehose_op *op;
+	const char *xml =
+		"<data><read SECTOR_SIZE_IN_BYTES=\"512\" filename=\"out.img\" "
+		"physical_partition_number=\"0\" num_partition_sectors=\"10\" "
+		"start_sector=\"3\" PAGES_PER_BLOCK=\"64\" "
+		"ecc_disabled=\"1\" get_spare=\"true\"/></data>";
+	(void)state;
+
+	assert_int_equal(load_read_file(&ops, xml), 0);
+	assert_int_equal(count_ops(&ops), 1);
+	op = first_op(&ops);
+	assert_int_equal(op->pages_per_block, 64);
+	assert_true(op->ecc_disabled);
+	assert_true(op->ecc_disabled_set);
+	assert_true(op->get_spare);
+	assert_true(op->get_spare_set);
+	free_ops(&ops);
+}
+
+static void test_read_xml_uses_cli_flags_when_missing(void **state)
+{
+	struct list_head ops = LIST_INIT(ops);
+	struct firehose_op *op;
+	const char *xml =
+		"<data><read SECTOR_SIZE_IN_BYTES=\"512\" filename=\"out.img\" "
+		"physical_partition_number=\"0\" num_partition_sectors=\"10\" "
+		"start_sector=\"3\"/></data>";
+	(void)state;
+
+	assert_int_equal(load_read_file_opts(&ops, xml, true, true), 0);
+	assert_int_equal(count_ops(&ops), 1);
+	op = first_op(&ops);
+	assert_true(op->ecc_disabled);
+	assert_true(op->ecc_disabled_set);
+	assert_true(op->get_spare);
+	assert_true(op->get_spare_set);
+	free_ops(&ops);
+}
+
+static void test_read_xml_takes_precedence(void **state)
+{
+	struct list_head ops = LIST_INIT(ops);
+	struct firehose_op *op;
+	const char *xml =
+		"<data><read SECTOR_SIZE_IN_BYTES=\"512\" filename=\"out.img\" "
+		"physical_partition_number=\"0\" num_partition_sectors=\"10\" "
+		"start_sector=\"3\" ecc_disabled=\"false\" get_spare=\"false\"/></data>";
+	(void)state;
+
+	assert_int_equal(load_read_file_opts(&ops, xml, true, true), 0);
+	assert_int_equal(count_ops(&ops), 1);
+	op = first_op(&ops);
+	assert_false(op->ecc_disabled);
+	assert_true(op->ecc_disabled_set);
+	assert_false(op->get_spare);
+	assert_true(op->get_spare_set);
+	free_ops(&ops);
+}
+
+static void test_read_cmd_flags(void **state)
+{
+	struct list_head ops = LIST_INIT(ops);
+	struct firehose_op *op;
+	(void)state;
+
+	assert_int_equal(read_cmd_add(&ops, "0/3+10", "out.img", true, true), 0);
+	assert_int_equal(count_ops(&ops), 1);
+	op = first_op(&ops);
+	assert_true(op->ecc_disabled);
+	assert_true(op->ecc_disabled_set);
+	assert_true(op->get_spare);
+	assert_true(op->get_spare_set);
 	free_ops(&ops);
 }
 
@@ -208,7 +297,9 @@ static void test_read_missing_file_fails(void **state)
 	struct list_head ops = LIST_INIT(ops);
 	(void)state;
 
-	assert_true(read_op_load(&ops, "/nonexistent/qdl/read.xml", &no_incdirs) < 0);
+
+	assert_true(read_op_load(&ops, "/nonexistent/qdl/read.xml", &no_incdirs,
+				 true, true) < 0);
 	free_ops(&ops);
 }
 
@@ -219,6 +310,10 @@ int main(void)
 		cmocka_unit_test(test_patch_missing_attr_fails),
 		cmocka_unit_test(test_patch_unknown_tag_skipped),
 		cmocka_unit_test(test_read_valid),
+		cmocka_unit_test(test_read_flags),
+		cmocka_unit_test(test_read_xml_uses_cli_flags_when_missing),
+		cmocka_unit_test(test_read_xml_takes_precedence),
+		cmocka_unit_test(test_read_cmd_flags),
 		cmocka_unit_test(test_read_missing_attr_fails),
 		cmocka_unit_test(test_read_missing_file_fails),
 	};

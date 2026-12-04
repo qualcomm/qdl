@@ -53,6 +53,8 @@ void print_usage(FILE *out)
 	fprintf(out, "                 \t\t(default: smallest size that fits the programmed data)\n");
 	usage_opt(out, " ", "-f, --allow-missing", "\t\tAllow skipping of missing files during flashing");
 	usage_opt(out, " ", "-s, --storage=T", "\t\tSet target storage type T: <emmc|nand|nvme|sata|spinor|ufs>");
+	usage_opt(out, "     ", "--disable-ecc", "\t\tRead NAND data with ECC disabled");
+	usage_opt(out, "     ", "--read-spare-data", "\tRead NAND spare/OOB data");
 	usage_opt(out, " ", "-l, --finalize-provisioning", "\tProvision the target storage");
 	usage_opt(out, " ", "-i, --include=T", "\t\tAdd a folder T to search for files, may be repeated");
 	usage_opt(out, " ", "-S, --serial=T",
@@ -223,6 +225,8 @@ int qdl_parse_args(int argc, char **argv, struct qdl_opts *opts)
 		{"skipblock", required_argument, 0, OPT_SKIPBLOCK},
 		{"disk-image", required_argument, 0, OPT_DISK_IMAGE},
 		{"disk-size", required_argument, 0, OPT_DISK_SIZE},
+		{"disable-ecc", no_argument, 0, OPT_DISABLE_ECC},
+		{"read-spare-data", no_argument, 0, OPT_READ_SPARE_DATA},
 		{"help", no_argument, 0, 'h'},
 		{0, 0, 0, 0}
 	};
@@ -321,6 +325,11 @@ int qdl_parse_args(int argc, char **argv, struct qdl_opts *opts)
 			if (parse_size(optarg, &opts->image_size) < 0)
 				ux_diex(1, "invalid --disk-size \"%s\" (expected <bytes>[K|M|G])",
 					optarg);
+		case OPT_DISABLE_ECC:
+			opts->disable_ecc = true;
+			break;
+		case OPT_READ_SPARE_DATA:
+			opts->read_spare_data = true;
 			break;
 		case 'h':
 			print_usage(stdout);

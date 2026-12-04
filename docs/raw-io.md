@@ -10,8 +10,14 @@ qdl prog_firehose_ddr.elf [erase | sha256] [address specifier]...
 
 `erase` wipes the addressed region and `sha256` prints the SHA256 digest the
 device computes over it, which is a quick way to verify a write. Multiple
-read, write, erase and sha256 commands can be specified at once. The
-***address specifier*** can take the forms:
+read, write, erase and sha256 commands can be specified at once.
+
+For NAND reads, `--disable-ecc` reads the NAND memory region with ECC
+disabled, and `--read-spare-data` reads the Spare/OOB data. These options are
+applicable for NAND today. If read settings conflict with options provided in a
+read XML file, the read XML takes precedence and QDL prints a warning.
+
+The ***address specifier*** can take the forms:
 
 - N - single number, specifies the physical partition number N, starting at
   sector 0. To read data, the number of sectors must be specified explicitly

@@ -18,7 +18,9 @@
 #include "firehose.h"
 #include "gpt.h"
 
-int read_op_load(struct list_head *ops, const char *read_op_file, struct list_head *incdirs)
+
+int read_op_load(struct list_head *ops, const char *read_op_file, struct list_head *incdirs,
+		 bool disable_ecc, bool read_spare_data)
 {
 	struct firehose_op *read_op;
 	xmlNode *node;
@@ -58,6 +60,26 @@ int read_op_load(struct list_head *ops, const char *read_op_file, struct list_he
 		read_op->partition = attr_as_unsigned(node, "physical_partition_number", &errors);
 		read_op->num_sectors = attr_as_unsigned(node, "num_partition_sectors", &errors);
 		read_op->start_sector = attr_as_string(node, "start_sector", &errors);
+		if (xmlHasProp(node, (xmlChar *)"PAGES_PER_BLOCK"))
+			read_op->pages_per_block = attr_as_unsigned(node, "PAGES_PER_BLOCK", &errors);
+		if (xmlHasProp(node, (xmlChar *)"ecc_disabled")) {
+			read_op->ecc_disabled = attr_as_bool(node, "ecc_disabled", &errors);
+			read_op->ecc_disabled_set = true;
+			if (disable_ecc && !read_op->ecc_disabled)
+				ux_warnx("read XML ecc_disabled conflicts with --disable-ecc; using read XML option");
+		} else if (disable_ecc) {
+			read_op->ecc_disabled = true;
+			read_op->ecc_disabled_set = true;
+		}
+		if (xmlHasProp(node, (xmlChar *)"get_spare")) {
+			read_op->get_spare = attr_as_bool(node, "get_spare", &errors);
+			read_op->get_spare_set = true;
+			if (read_spare_data && !read_op->get_spare)
+				ux_warnx("read XML get_spare conflicts with --read-spare-data; using read XML option");
+		} else if (read_spare_data) {
+			read_op->get_spare = true;
+			read_op->get_spare_set = true;
+		}
 
 		if (errors) {
 			ux_err("errors while parsing read-type file \"%s\"\n", read_op_file);
@@ -87,7 +109,8 @@ int read_op_load(struct list_head *ops, const char *read_op_file, struct list_he
 	return 0;
 }
 
-int read_cmd_add(struct list_head *ops, const char *address, const char *filename)
+int read_cmd_add(struct list_head *ops, const char *address, const char *filename,
+		 bool disable_ecc, bool read_spare_data)
 {
 	struct firehose_op *read_op;
 	unsigned int start_sector;
@@ -117,6 +140,14 @@ int read_cmd_add(struct list_head *ops, const char *address, const char *filenam
 	sprintf(buf, "%u", start_sector);
 	read_op->start_sector = strdup(buf);
 	read_op->gpt_partition = gpt_partition;
+	if (disable_ecc) {
+		read_op->ecc_disabled = true;
+		read_op->ecc_disabled_set = true;
+	}
+	if (read_spare_data) {
+		read_op->get_spare = true;
+		read_op->get_spare_set = true;
+	}
 
 	list_append(ops, &read_op->node);
 

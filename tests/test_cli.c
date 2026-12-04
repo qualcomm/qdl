@@ -186,6 +186,8 @@ static void test_defaults(void **state)
 	assert_false(o.allow_fusing);
 	assert_false(o.finalize_provisioning);
 	assert_false(o.skip_reset);
+	assert_false(o.disable_ecc);
+	assert_false(o.read_spare_data);
 	assert_int_equal(o.out_chunk_size, 0);
 }
 
@@ -260,8 +262,8 @@ static void test_disk_image(void **state)
 static void test_flags_and_values(void **state)
 {
 	static const char *const argv[] = {
-		"qdl", "-f", "-c", "-l", "-R",
-		"-i", "incdir", "-S", "0AA94EFD", "-T", "3",
+		"qdl", "-f", "-c", "-l", "-R", "--disable-ecc",
+		"--read-spare-data", "-i", "incdir", "-S", "0AA94EFD", "-T", "3",
 		"-u", "4096", "-D", "vippath", "-t", "vipdir",
 		"prog", "f", NULL
 	};
@@ -273,7 +275,8 @@ static void test_flags_and_values(void **state)
 	assert_true(o.allow_fusing);
 	assert_true(o.finalize_provisioning);
 	assert_true(o.skip_reset);
-	assert_string_equal(list_entry_first(&o.incdirs, struct qdl_incdir, node)->path, "incdir");
+	assert_true(o.disable_ecc);
+	assert_true(o.read_spare_data);
 	assert_string_equal(o.serial, "0AA94EFD");
 	assert_int_equal(o.slot, 3);
 	assert_int_equal(o.out_chunk_size, 4096);

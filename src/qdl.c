@@ -749,7 +749,11 @@ static int qdl_build_op_list(int argc, char **argv, int start,
 					" changes. Allow explicitly with --allow-fusing parameter");
 			break;
 		case QDL_FILE_READ:
-			ret = read_op_load(ops, argv[idx], &opts->incdirs);
+
+			ret = read_op_load(ops, argv[idx], &opts->incdirs,
+					   opts->storage_type == QDL_STORAGE_NAND && opts->disable_ecc,
+					   opts->storage_type == QDL_STORAGE_NAND && opts->read_spare_data);
+
 			if (ret < 0)
 				ux_diex(1, "read_op_load %s failed", argv[idx]);
 			break;
@@ -764,7 +768,9 @@ static int qdl_build_op_list(int argc, char **argv, int start,
 		case QDL_CMD_READ:
 			if (idx + 2 >= argc)
 				ux_diex(1, "read command missing arguments");
-			ret = read_cmd_add(ops, argv[idx + 1], argv[idx + 2]);
+			ret = read_cmd_add(ops, argv[idx + 1], argv[idx + 2],
+					   opts->storage_type == QDL_STORAGE_NAND && opts->disable_ecc,
+					   opts->storage_type == QDL_STORAGE_NAND && opts->read_spare_data);
 			if (ret < 0)
 				ux_diex(1, "failed to add read command");
 			idx += 2;

@@ -565,8 +565,11 @@ static int usb_read(struct qdl_device *qdl, void *buf, size_t len, unsigned int 
 	 * return the received data directly without a speculative wait.
 	 */
 	for (;;) {
+		ux_debug_tag(UX_TAG_USB, "RX URB submit len=%zu\n", len);
 		ret = libusb_bulk_transfer(qdl_usb->usb_handle, qdl_usb->in_ep,
 					   buf, len, &actual, timeout);
+		ux_debug_tag(UX_TAG_USB, "RX URB return ret=%d actual=%d (%s)\n",
+			     ret, actual, libusb_strerror(ret));
 		if (ret != 0 && ret != LIBUSB_ERROR_TIMEOUT) {
 			qdl_usb->expect_zlp = false;
 			return ret == LIBUSB_ERROR_NO_DEVICE ? -ENODEV : -EIO;
@@ -600,8 +603,11 @@ static int usb_write(struct qdl_device *qdl, const void *buf, size_t len, unsign
 	while (len > 0) {
 		xfer = (len > qdl_usb->out_chunk_size) ? qdl_usb->out_chunk_size : len;
 
+		ux_debug_tag(UX_TAG_USB, "TX URB submit len=%d\n", xfer);
 		ret = libusb_bulk_transfer(qdl_usb->usb_handle, qdl_usb->out_ep, data,
 					   xfer, &actual, timeout);
+		ux_debug_tag(UX_TAG_USB, "TX URB return ret=%d actual=%d (%s)\n",
+			     ret, actual, libusb_strerror(ret));
 		if (ret != 0 && ret != LIBUSB_ERROR_TIMEOUT) {
 			ux_warnx("bulk write failed: %s", libusb_strerror(ret));
 			return -EIO;
@@ -615,8 +621,11 @@ static int usb_write(struct qdl_device *qdl, const void *buf, size_t len, unsign
 	}
 
 	if (len_orig % qdl_usb->out_maxpktsize == 0) {
+		ux_debug_tag(UX_TAG_USB, "TX ZLP URB submit len=0\n");
 		ret = libusb_bulk_transfer(qdl_usb->usb_handle, qdl_usb->out_ep, NULL,
 					   0, &actual, timeout);
+		ux_debug_tag(UX_TAG_USB, "TX ZLP URB return ret=%d actual=%d (%s)\n",
+			     ret, actual, libusb_strerror(ret));
 		if (ret < 0)
 			return -EIO;
 	}

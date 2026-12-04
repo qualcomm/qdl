@@ -18,6 +18,8 @@ enum {
 	OPT_SERIAL,
 	OPT_DISK_IMAGE,
 	OPT_DISK_SIZE,
+	OPT_DISABLE_ECC,
+	OPT_READ_SPARE_DATA
 };
 
 /* Command-line options and flags for a flashing run. */
@@ -37,6 +39,8 @@ struct qdl_opts {
 	bool allow_fusing;
 	bool allow_missing;
 	bool skip_reset;
+	bool disable_ecc;
+	bool read_spare_data;
 };
 
 /* Result of qdl_parse_args(). */

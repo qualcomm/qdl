@@ -159,6 +159,7 @@ static void test_attr_accessors(void **state)
 	xmlNewProp(node, (const xmlChar *)"str", (const xmlChar *)"hello");
 	xmlNewProp(node, (const xmlChar *)"empty", (const xmlChar *)"");
 	xmlNewProp(node, (const xmlChar *)"flag", (const xmlChar *)"true");
+	xmlNewProp(node, (const xmlChar *)"flag1", (const xmlChar *)"1");
 	xmlNewProp(node, (const xmlChar *)"flag0", (const xmlChar *)"false");
 
 	/* Present attributes do not raise errors. */
@@ -172,6 +173,7 @@ static void test_attr_accessors(void **state)
 	free((void *)s);
 
 	assert_true(attr_as_bool(node, "flag", &errors));
+	assert_true(attr_as_bool(node, "flag1", &errors));
 	assert_false(attr_as_bool(node, "flag0", &errors));
 	assert_int_equal(errors, 0);
 

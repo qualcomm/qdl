@@ -111,7 +111,8 @@ bool attr_as_bool(xmlNode *node, const char *attr, int *errors)
 		return false;
 	}
 
-	ret = (xmlStrcmp(value, (xmlChar *)"true") == 0);
+	ret = xmlStrcasecmp(value, (xmlChar *)"true") == 0 ||
+	      xmlStrcmp(value, (xmlChar *)"1") == 0;
 	xmlFree(value);
 	return ret;
 }

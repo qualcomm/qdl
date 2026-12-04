@@ -1355,6 +1355,12 @@ static int firehose_issue_read(struct qdl_device *qdl, struct firehose_op *read_
 	xml_setpropf(node, "num_partition_sectors", "%d", read_op->num_sectors);
 	xml_setpropf(node, "physical_partition_number", "%d", read_op->partition);
 	xml_setpropf(node, "start_sector", "%s", read_op->start_sector);
+	if (read_op->pages_per_block)
+		xml_setpropf(node, "PAGES_PER_BLOCK", "%d", read_op->pages_per_block);
+	if (read_op->ecc_disabled_set)
+		xml_setpropf(node, "ecc_disabled", "%d", read_op->ecc_disabled);
+	if (read_op->get_spare_set)
+		xml_setpropf(node, "get_spare", "%d", read_op->get_spare);
 	if (qdl->slot != UINT_MAX) {
 		xml_setpropf(node, "slot", "%u", qdl->slot);
 	}
