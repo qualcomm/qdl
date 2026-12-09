@@ -18,6 +18,7 @@ enum {
 	OPT_SERIAL,
 	OPT_DISK_IMAGE,
 	OPT_DISK_SIZE,
+	OPT_DISK_DEVICE,
 	OPT_NO_ZLP_AWARE_HOST
 };
 
@@ -32,6 +33,7 @@ struct qdl_opts {
 	const char *vip_table_path;
 	const char *image_path;
 	uint64_t image_size;
+	bool image_device;
 	long out_chunk_size;
 	unsigned int slot;
 	bool finalize_provisioning;

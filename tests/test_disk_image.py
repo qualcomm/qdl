@@ -211,8 +211,12 @@ def check_disk(image, expected, num_sectors):
 
 
 def test_minimal_size(qdl, work, expected):
-    run_qdl(qdl, "--disk-image=disk.img", "prog.elf", "rawprogram0.xml",
-            "patch0.xml", cwd=work)
+    result = run_qdl(qdl, "--disk-image=disk.img", "prog.elf",
+                     "rawprogram0.xml", "patch0.xml", cwd=work)
+    output = result.stdout + result.stderr
+    assert "waiting for Firehose programmer" in output
+    # Telling the programmer from what to flash raises no XML error
+    assert "libxml2" not in output
 
     # End of the last partition, followed by the backup GPT
     num_sectors = ROOTFS_START + ROOTFS_BLOCKS * SPARSE_BLOCK // SECTOR + 33
@@ -462,6 +466,96 @@ def test_literal_patch_value(qdl, work):
     assert not (work / "bad.img").exists(), "partial image left behind"
 
 
+def test_without_programmer(qdl, work, expected):
+    # The simulator never runs a programmer, so it can be left out
+    result = run_qdl(qdl, "--disk-image=noprog.img", "rawprogram0.xml",
+                     "patch0.xml", cwd=work)
+    assert "waiting for Firehose programmer" not in result.stdout + result.stderr
+
+    num_sectors = ROOTFS_START + ROOTFS_BLOCKS * SPARSE_BLOCK // SECTOR + 33
+    check_disk(work / "noprog.img", expected, num_sectors)
+
+    run_qdl(qdl, "--disk-image=noprog.img", "--disk-size=1M",
+            "--storage=emmc", "write", "0/16", "boot.img", cwd=work)
+    disk = (work / "noprog.img").read_bytes()
+    assert disk[16 * SECTOR:16 * SECTOR + len(expected["boot"])] == expected["boot"]
+
+    # A programmer alone leaves nothing to flash
+    run_qdl(qdl, "--disk-image=bad.img", "prog.elf", cwd=work,
+            expect_success=False)
+    assert not (work / "bad.img").exists(), "partial image left behind"
+
+
+def losetup(*args):
+    return subprocess.run(["losetup", *args], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def test_disk_device_options(qdl, work):
+    """What --disk-device refuses before ever opening a device"""
+    if not sys.platform.startswith("linux"):
+        print("SKIP: --disk-device is only built on Linux")
+        return
+
+    for args in (["--disk-device=rawprogram0.xml"],
+                 ["--disk-device=/dev/null", "--disk-size=1M"],
+                 ["--disk-image=x.img", "--disk-device=/dev/null"],
+                 ["--disk-device=/dev/null", "--disk-image=x.img"]):
+        run_qdl(qdl, *args, "rawprogram0.xml", "patch0.xml", cwd=work,
+                expect_success=False)
+
+    for option in (["--disk-device=/dev/null"], ["--disk-dev", "/dev/null"]):
+        result = run_qdl(qdl, *option, "reset", cwd=work, expect_success=False)
+        assert "cannot be used with" in result.stderr + result.stdout
+
+    assert not (work / "x.img").exists()
+
+
+def skip_block_device(reason):
+    # CI runs this as root where loop devices are known to work
+    if os.environ.get("QDL_TEST_BLOCK_DEVICE") == "required":
+        raise AssertionError(f"block device test required, but {reason}")
+    print(f"SKIP: block device test {reason}")
+
+
+def test_block_device(qdl, work, expected):
+    """Write the image in place to a loop device, Linux and root only"""
+    if (not sys.platform.startswith("linux") or os.geteuid() or
+            not shutil.which("losetup")):
+        skip_block_device("needs root and losetup on Linux")
+        return
+
+    size = 4 * 1024 * 1024
+    backing = work / "loop.img"
+    backing.write_bytes(bytes(size))
+    try:
+        device = losetup("--find", "--show", str(backing))
+    except subprocess.CalledProcessError:
+        # Containers commonly run as root without loop devices
+        skip_block_device("needs a loop device")
+        return
+    try:
+        run_qdl(qdl, f"--disk-device={device}", "rawprogram0.xml",
+                "patch0.xml", cwd=work)
+        check_disk(backing, expected, size // SECTOR)
+
+        # Overwriting a device in place takes --disk-device
+        result = run_qdl(qdl, f"--disk-image={device}", "rawprogram0.xml",
+                         "patch0.xml", cwd=work, expect_success=False)
+        assert "--disk-device" in result.stderr + result.stdout
+    finally:
+        losetup("--detach", device)
+
+    # A device with sectors of another size than the build is refused
+    device = losetup("--find", "--show", "--sector-size=4096", str(backing))
+    try:
+        result = run_qdl(qdl, f"--disk-device={device}", "rawprogram0.xml",
+                         "patch0.xml", cwd=work, expect_success=False)
+        assert "byte sectors" in result.stderr + result.stdout
+    finally:
+        losetup("--detach", device)
+
+
 def test_reject_size_without_image(qdl, work):
     run_qdl(qdl, "--dry-run", "--disk-size=4M", "prog.elf", "rawprogram0.xml",
             cwd=work, expect_success=False)
@@ -472,7 +566,8 @@ def main():
     parser.add_argument("--builddir", required=True)
     args = parser.parse_args()
 
-    qdl = Path(args.builddir) / ("qdl.exe" if os.name == "nt" else "qdl")
+    # The tests run qdl from their own directories
+    qdl = Path(args.builddir).resolve() / ("qdl.exe" if os.name == "nt" else "qdl")
     if not qdl.exists():
         raise AssertionError(f"qdl binary not found: {qdl}")
 
@@ -498,6 +593,9 @@ def main():
         test_partition_extents(str(qdl), build)
         test_sparse_sector_size(str(qdl), build)
         test_raw_write_limit(str(qdl), build)
+        test_without_programmer(str(qdl), build, expected)
+        test_disk_device_options(str(qdl), build)
+        test_block_device(str(qdl), build, expected)
         test_reject_size_without_image(str(qdl), build)
     finally:
         shutil.rmtree(work)

@@ -120,6 +120,52 @@ static void test_xml_unknown_and_bad(void **state)
 	assert_true(detect_xml("this is not xml <<<") < 0);
 }
 
+/* Write @content to a temp file and return qdl_is_flash_input() of its path. */
+static bool flash_input(const char *content)
+{
+	char dir[256];
+	char path[512];
+	FILE *f;
+	bool ret;
+
+	assert_int_equal(test_make_temp_dir(dir, sizeof(dir), "qdl-type"), 0);
+	snprintf(path, sizeof(path), "%s/input", dir);
+	f = fopen(path, "w");
+	assert_non_null(f);
+	fputs(content, f);
+	fclose(f);
+
+	ret = qdl_is_flash_input(path);
+
+	unlink(path);
+	rmdir(dir);
+	return ret;
+}
+
+/*
+ * qdl_is_flash_input() decides whether a --disk-image run starts with a
+ * programmer or with what to flash.
+ */
+static void test_is_flash_input(void **state)
+{
+	(void)state;
+
+	assert_true(qdl_is_flash_input("flash"));
+	assert_true(qdl_is_flash_input("write"));
+	assert_true(flash_input("<patches/>"));
+	assert_true(flash_input("<data><program/></data>"));
+	assert_true(flash_input("<data><read/></data>"));
+	assert_true(flash_input("<contents/>"));
+	assert_true(flash_input("\xef\xbb\xbf\n  <patches/>"));
+
+	/* A programmer, in any of its forms, is none of them */
+	assert_false(flash_input("\177ELF"));
+	assert_false(flash_input("<sahara_config/>"));
+	assert_false(flash_input("<data><whatever/></data>"));
+	assert_false(qdl_is_flash_input("13:prog.mbn"));
+	assert_false(qdl_is_flash_input("definitely-not-a-verb-or-file"));
+}
+
 static void test_verb_precedence_over_data_child(void **state)
 {
 	(void)state;
@@ -138,6 +184,7 @@ int main(void)
 		cmocka_unit_test(test_verbs),
 		cmocka_unit_test(test_not_a_verb_or_file),
 		cmocka_unit_test(test_xml_roots),
+		cmocka_unit_test(test_is_flash_input),
 		cmocka_unit_test(test_xml_unknown_and_bad),
 		cmocka_unit_test(test_is_contents_xml),
 		cmocka_unit_test(test_verb_precedence_over_data_child),
