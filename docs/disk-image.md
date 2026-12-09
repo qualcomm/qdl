@@ -65,6 +65,31 @@ The patches then place the backup partition table at the end of those 16 GiB
 and grow the last partition to fill them. The image is created as a sparse
 file, so on most filesystems only the programmed data takes up space.
 
+## Writing to a block device
+
+On Linux the image can be written in place to the media itself with
+`--disk-device`, sparing the intermediate file and the copy:
+
+```bash
+sudo qdl --disk-device=/dev/sdX rawprogram0.xml patch0.xml
+```
+
+The image then takes the size of the device, so `--disk-size` cannot be
+given, and the build must use the logical sector size of the device, 512
+bytes for SD cards. Raw commands, which carry no sector size, use the one of
+the device. Once the run has succeeded, the kernel is asked to reread the
+partition table.
+
+`--disk-image` refuses block devices, so that a mistyped image path does not
+overwrite one, and `--disk-device` refuses anything else.
+
+The device is opened exclusively, which fails while any of its partitions is
+mounted; unmount them first. Writing to a block device requires write access
+to it, typically root or membership of the `disk` group.
+
+Unlike an image file, the device is overwritten as the run goes: a failed run
+leaves it partially written.
+
 ## Limitations
 
 The image represents a single flat block device, so only builds that keep

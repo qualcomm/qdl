@@ -842,6 +842,57 @@ static int qdl_build_op_list(int argc, char **argv, int start,
 	return 0;
 }
 
+#ifdef __linux__
+/*
+ * Attach the block device of --disk-device to the simulator, to write the
+ * disk image to in place. The device dictates the size of the image and
+ * the sector size the build must have been made for. Returns NULL with the
+ * error already reported on failure.
+ */
+static struct qdl_image *qdl_image_setup_device(struct qdl_device *qdl,
+						struct qdl_opts *opts,
+						struct list_head *ops)
+{
+	unsigned int device_sector_size;
+	struct qdl_image *image;
+	unsigned int sector_size;
+	uint64_t min_size;
+
+	image = image_open_device(opts->image_path);
+	if (!image)
+		return NULL;
+
+	device_sector_size = image_sector_size(image);
+
+	/* Commands that carry no sector size follow the one of the device */
+	if (image_plan(ops, opts->image_path, device_sector_size,
+		       &sector_size, &min_size) < 0)
+		goto err_close;
+
+	if (device_sector_size != sector_size) {
+		ux_err("%s has %u byte sectors, but the build is made for %u byte sectors\n",
+		       opts->image_path, device_sector_size, sector_size);
+		goto err_close;
+	}
+
+	if (image_size(image) < min_size) {
+		ux_err("%s is too small, at least %" PRIu64 " bytes are needed\n",
+		       opts->image_path, min_size);
+		goto err_close;
+	}
+
+	qdl->sector_size = sector_size;
+	sim_set_image(qdl, image);
+
+	return image;
+
+err_close:
+	image_close(image, false);
+
+	return NULL;
+}
+#endif
+
 /*
  * Create the disk image a --disk-image dry run programs instead of a device
  * and attach it to the simulator. The image is one flat block device, so
@@ -876,9 +927,27 @@ static struct qdl_image *qdl_image_setup(struct qdl_device *qdl, struct qdl_opts
 	}
 
 	if (ufs_need_provisioning(ufs)) {
-		ux_err("--disk-image cannot be combined with UFS provisioning\n");
+		ux_err("%s cannot be combined with UFS provisioning\n",
+		       opts->image_device ? "--disk-device" : "--disk-image");
 		return NULL;
 	}
+
+#ifdef __linux__
+	if (opts->image_device) {
+		if (!image_is_device(opts->image_path)) {
+			ux_err("%s is not a block device\n", opts->image_path);
+			return NULL;
+		}
+		return qdl_image_setup_device(qdl, opts, ops);
+	}
+
+	/* Overwriting storage in place is asked for explicitly */
+	if (image_is_device(opts->image_path)) {
+		ux_err("%s is a block device, use --disk-device to write to it\n",
+		       opts->image_path);
+		return NULL;
+	}
+#endif
 
 	if (image_plan(ops, opts->image_path, qdl->sector_size, &sector_size, &size) < 0)
 		return NULL;
@@ -1035,12 +1104,16 @@ out_cleanup:
 	}
 
 	if (image) {
+		bool device = image_on_device(image);
 		uint64_t size = image_size(image);
 
 		/* Only a complete image takes the place of the output file */
 		sim_set_image(qdl, NULL);
 		if (image_close(image, !ret) < 0)
 			ret = -1;
+		else if (!ret && device)
+			ux_info("disk image written to %s, %" PRIu64 " bytes\n",
+				opts.image_path, size);
 		else if (!ret)
 			ux_info("disk image %s created, %" PRIu64 " bytes\n",
 				opts.image_path, size);
@@ -1081,14 +1154,25 @@ static bool qdl_is_standalone_cmd(const char *arg)
 	return false;
 }
 
+#ifdef __linux__
+#define QDL_DISK_IMAGE_OPTS "--disk-image and --disk-device"
+#else
+#define QDL_DISK_IMAGE_OPTS "--disk-image"
+#endif
+
 /*
- * Whether @arg is --disk-image or --disk-size, in any of the spellings
+ * Whether @arg is --disk-image, --disk-size or --disk-device, in any of the spellings
  * getopt_long() takes: abbreviated as long as it stays distinct from the
  * other options, and with or without an "=" attached @has_value.
  */
 static bool qdl_is_disk_image_opt(const char *arg, bool *has_value)
 {
-	static const char * const names[] = { "disk-image", "disk-size" };
+	static const char * const names[] = {
+		"disk-image", "disk-size",
+#ifdef __linux__
+		"disk-device",
+#endif
+	};
 	const char *name;
 	size_t len;
 	size_t i;
@@ -1151,7 +1235,8 @@ int main(int argc, char **argv)
 			continue;
 		}
 		if (disk_image && qdl_is_standalone_cmd(argv[i])) {
-			ux_err("--disk-image cannot be used with the \"%s\" subcommand\n", argv[i]);
+			ux_err("%s cannot be used with the \"%s\" subcommand\n",
+			       QDL_DISK_IMAGE_OPTS, argv[i]);
 			return 1;
 		}
 
