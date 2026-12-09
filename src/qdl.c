@@ -682,6 +682,19 @@ static void print_sha256_results(struct list_head *ops)
 	}
 }
 
+/* Whether a programmer has been loaded, from the command line or "flash" */
+static bool qdl_has_programmer(const struct sahara_image *images)
+{
+	int i;
+
+	for (i = 0; i < MAPPING_SZ; i++) {
+		if (images[i].ptr)
+			return true;
+	}
+
+	return false;
+}
+
 /*
  * Walk the positional arguments starting at @start, selecting the programmer
  * and building the firehose op list (and the UFS provisioning description).
@@ -694,6 +707,7 @@ static int qdl_build_op_list(int argc, char **argv, int start,
 			     struct sahara_image *images,
 			     struct ufs_provisioning *ufs)
 {
+	bool need_programmer;
 	bool saw_file = false;
 	bool saw_verb = false;
 	int idx = start;
@@ -703,11 +717,21 @@ static int qdl_build_op_list(int argc, char **argv, int start,
 	/*
 	 * The programmer needs to either be selected explicitly or through the
 	 * "flash" subcommand. Handling of "flash" happens in the loop below.
+	 * A disk image is written by the simulator, which never runs one, so
+	 * there the programmer may be left out altogether.
 	 */
-	if (strcmp(argv[idx], "flash")) {
+	if (opts->image_path)
+		need_programmer = !qdl_is_flash_input(argv[idx]);
+	else
+		need_programmer = strcmp(argv[idx], "flash");
+
+	if (need_programmer) {
 		ret = decode_programmer(argv[idx++], images);
 		if (ret < 0)
 			return -1;
+
+		if (idx >= argc)
+			ux_diex(1, "nothing to flash given after the programmer");
 	}
 
 	do {
@@ -989,10 +1013,14 @@ static int qdl_flash(int argc, char **argv)
 	if (ret < 0)
 		goto out_cleanup;
 
-	if (ufs_need_provisioning(&ufs))
+	if (ufs_need_provisioning(&ufs)) {
 		ret = firehose_provision(qdl, &ufs, opts.skip_reset);
-	else
+	} else {
+		/* A disk image can be written without one to wait for */
+		if (qdl_has_programmer(sahara_images))
+			ux_info_tag(UX_TAG_FIREHOSE, "waiting for Firehose programmer...\n");
 		ret = firehose_run(qdl, &firehose_ops);
+	}
 	if (ret < 0)
 		goto out_cleanup;
 

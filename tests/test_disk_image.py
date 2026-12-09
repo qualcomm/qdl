@@ -211,8 +211,12 @@ def check_disk(image, expected, num_sectors):
 
 
 def test_minimal_size(qdl, work, expected):
-    run_qdl(qdl, "--disk-image=disk.img", "prog.elf", "rawprogram0.xml",
-            "patch0.xml", cwd=work)
+    result = run_qdl(qdl, "--disk-image=disk.img", "prog.elf",
+                     "rawprogram0.xml", "patch0.xml", cwd=work)
+    output = result.stdout + result.stderr
+    assert "waiting for Firehose programmer" in output
+    # Telling the programmer from what to flash raises no XML error
+    assert "libxml2" not in output
 
     # End of the last partition, followed by the backup GPT
     num_sectors = ROOTFS_START + ROOTFS_BLOCKS * SPARSE_BLOCK // SECTOR + 33
@@ -462,6 +466,26 @@ def test_literal_patch_value(qdl, work):
     assert not (work / "bad.img").exists(), "partial image left behind"
 
 
+def test_without_programmer(qdl, work, expected):
+    # The simulator never runs a programmer, so it can be left out
+    result = run_qdl(qdl, "--disk-image=noprog.img", "rawprogram0.xml",
+                     "patch0.xml", cwd=work)
+    assert "waiting for Firehose programmer" not in result.stdout + result.stderr
+
+    num_sectors = ROOTFS_START + ROOTFS_BLOCKS * SPARSE_BLOCK // SECTOR + 33
+    check_disk(work / "noprog.img", expected, num_sectors)
+
+    run_qdl(qdl, "--disk-image=noprog.img", "--disk-size=1M",
+            "--storage=emmc", "write", "0/16", "boot.img", cwd=work)
+    disk = (work / "noprog.img").read_bytes()
+    assert disk[16 * SECTOR:16 * SECTOR + len(expected["boot"])] == expected["boot"]
+
+    # A programmer alone leaves nothing to flash
+    run_qdl(qdl, "--disk-image=bad.img", "prog.elf", cwd=work,
+            expect_success=False)
+    assert not (work / "bad.img").exists(), "partial image left behind"
+
+
 def test_reject_size_without_image(qdl, work):
     run_qdl(qdl, "--dry-run", "--disk-size=4M", "prog.elf", "rawprogram0.xml",
             cwd=work, expect_success=False)
@@ -498,6 +522,7 @@ def main():
         test_partition_extents(str(qdl), build)
         test_sparse_sector_size(str(qdl), build)
         test_raw_write_limit(str(qdl), build)
+        test_without_programmer(str(qdl), build, expected)
         test_reject_size_without_image(str(qdl), build)
     finally:
         shutil.rmtree(work)

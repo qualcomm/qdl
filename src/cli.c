@@ -48,6 +48,7 @@ void print_usage(FILE *out)
 	usage_opt(out, " ", "-n, --dry-run", "\t\t\tDry run execution, no device reading or flashing");
 	usage_opt(out, "     ", "--disk-image=T",
 		  "\t\tDry run writing physical partition 0 to the disk image file T");
+	fprintf(out, "                 \t\t(<prog.mbn> may then be omitted)\n");
 	usage_opt(out, "     ", "--disk-size=T",
 		  "\t\tSize T of the disk image in bytes, or with a K, M or G suffix");
 	fprintf(out, "                 \t\t(default: smallest size that fits the programmed data)\n");
@@ -341,8 +342,11 @@ int qdl_parse_args(int argc, char **argv, struct qdl_opts *opts)
 	if (opts->image_size && !opts->image_path)
 		ux_diex(1, "--disk-size requires --disk-image");
 
-	/* at least 2 non optional args required */
-	if ((optind + 2) > argc) {
+	/*
+	 * At least 2 non optional args required, the programmer and what to
+	 * flash. A disk image can be written without the programmer.
+	 */
+	if ((optind + (opts->image_path ? 1 : 2)) > argc) {
 		print_usage(stderr);
 		return QDL_ARGS_ERROR;
 	}

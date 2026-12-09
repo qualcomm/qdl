@@ -28,6 +28,14 @@ packages and the `flash` subcommand:
 qdl --disk-image=disk.img flash contents.xml::emmc
 ```
 
+No programmer is run to produce the image, so naming one is optional: when
+the first argument is already a program, patch or read XML file, a
+*contents.xml* or one of the commands, QDL goes without it.
+
+```bash
+qdl --disk-image=disk.img rawprogram0.xml patch0.xml
+```
+
 The image is built in a temporary file next to the requested one, named
 after it with a `.partial` suffix, and only takes its place once the run has
 succeeded. A failed run therefore leaves no image behind, and an existing file
