@@ -40,6 +40,11 @@ jobs:
       - name: Run tests
         run: meson test -C build --print-errorlogs
 
+      # Writing to a block device takes root, which meson test does not
+      # run as; loop devices stand in for the device.
+      - name: Run block device tests
+        run: sudo QDL_TEST_BLOCK_DEVICE=required python3 tests/test_disk_image.py --builddir build
+
       - name: Generate man pages
         run: meson compile manpages -C build
 

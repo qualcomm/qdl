@@ -511,11 +511,18 @@ def test_disk_device_options(qdl, work):
     assert not (work / "x.img").exists()
 
 
+def skip_block_device(reason):
+    # CI runs this as root where loop devices are known to work
+    if os.environ.get("QDL_TEST_BLOCK_DEVICE") == "required":
+        raise AssertionError(f"block device test required, but {reason}")
+    print(f"SKIP: block device test {reason}")
+
+
 def test_block_device(qdl, work, expected):
     """Write the image in place to a loop device, Linux and root only"""
     if (not sys.platform.startswith("linux") or os.geteuid() or
             not shutil.which("losetup")):
-        print("SKIP: block device test needs root and losetup on Linux")
+        skip_block_device("needs root and losetup on Linux")
         return
 
     size = 4 * 1024 * 1024
@@ -525,7 +532,7 @@ def test_block_device(qdl, work, expected):
         device = losetup("--find", "--show", str(backing))
     except subprocess.CalledProcessError:
         # Containers commonly run as root without loop devices
-        print("SKIP: block device test needs a loop device")
+        skip_block_device("needs a loop device")
         return
     try:
         run_qdl(qdl, f"--disk-device={device}", "rawprogram0.xml",
@@ -559,7 +566,8 @@ def main():
     parser.add_argument("--builddir", required=True)
     args = parser.parse_args()
 
-    qdl = Path(args.builddir) / ("qdl.exe" if os.name == "nt" else "qdl")
+    # The tests run qdl from their own directories
+    qdl = Path(args.builddir).resolve() / ("qdl.exe" if os.name == "nt" else "qdl")
     if not qdl.exists():
         raise AssertionError(f"qdl binary not found: {qdl}")
 
