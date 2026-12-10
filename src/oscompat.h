@@ -160,4 +160,6 @@ static inline int qdl_mkdir_p(const char *path)
 	return 0;
 }
 
+bool qdl_detect_wsl(void);
+
 #endif

@@ -36,8 +36,6 @@
 #include "oscompat.h"
 #include "vip.h"
 
-#define MAX_USBFS_BULK_SIZE	(16 * 1024)
-
 bool qdl_debug;
 
 static int qdl_list(FILE *out)

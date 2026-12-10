@@ -39,6 +39,8 @@
 
 #define DEFAULT_OUT_CHUNK_SIZE (1024 * 1024)
 
+static bool qdl_wsl;
+
 struct qdl_device_usb {
 	struct qdl_device base;
 	struct libusb_device_handle *usb_handle;
@@ -344,7 +346,13 @@ static int usb_open_device(libusb_device *dev,
 			 edl.out_maxpktsize, edl.out_maxpktsize);
 		qdl->out_chunk_size = edl.out_maxpktsize;
 	} else if (!qdl->out_chunk_size) {
-		qdl->out_chunk_size = DEFAULT_OUT_CHUNK_SIZE;
+		if (qdl_wsl) {
+			ux_info("WSL detected: using chunk size %d bytes\n",
+				MAX_WSL_USBFS_BULK_SIZE);
+			qdl->out_chunk_size = MAX_WSL_USBFS_BULK_SIZE;
+		} else {
+			qdl->out_chunk_size = DEFAULT_OUT_CHUNK_SIZE;
+		}
 	}
 
 	ux_debug_tag(UX_TAG_USB, "using out-chunk-size of %ld\n", qdl->out_chunk_size);
@@ -639,6 +647,8 @@ struct qdl_device *usb_init(void)
 		return NULL;
 
 	memset(qdl, 0, sizeof(struct qdl_device_usb));
+
+	qdl_wsl = qdl_detect_wsl();
 
 	qdl->dev_type = QDL_DEVICE_USB;
 	qdl->zlp_aware_host = true;

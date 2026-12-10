@@ -2,12 +2,13 @@
 /*
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
-#ifdef _WIN32
-
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "oscompat.h"
+
+#ifdef _WIN32
+
+#include <stdlib.h>
 
 void timeradd(const struct timeval *a, const struct timeval *b, struct timeval *result)
 {
@@ -19,4 +20,37 @@ void timeradd(const struct timeval *a, const struct timeval *b, struct timeval *
 	}
 }
 
-#endif // _WIN32
+#endif /* _WIN32 */
+
+/**
+ * qdl_detect_wsl() - detect whether QDL is running inside WSL
+ *
+ * Reads /proc/version on Linux and looks for the "microsoft" or "wsl"
+ * substrings injected by the WSL kernel. Returns false on all non-Linux
+ * platforms.
+ *
+ * Returns: true if running under WSL, false otherwise.
+ */
+bool qdl_detect_wsl(void)
+{
+#ifdef __linux__
+	FILE *f = fopen("/proc/version", "r");
+	char buf[256];
+	size_t i;
+	bool wsl;
+
+	if (!f)
+		return false;
+	if (!fgets(buf, sizeof(buf), f)) {
+		fclose(f);
+		return false;
+	}
+	for (i = 0; buf[i]; i++)
+		buf[i] = (char)tolower((unsigned char)buf[i]);
+	wsl = strstr(buf, "microsoft") || strstr(buf, "wsl");
+	fclose(f);
+	return wsl;
+#else
+	return false;
+#endif
+}
