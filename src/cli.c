@@ -48,9 +48,15 @@ void print_usage(FILE *out)
 	usage_opt(out, " ", "-n, --dry-run", "\t\t\tDry run execution, no device reading or flashing");
 	usage_opt(out, "     ", "--disk-image=T",
 		  "\t\tDry run writing physical partition 0 to the disk image file T");
+	fprintf(out, "                 \t\t(<prog.mbn> may then be omitted)\n");
 	usage_opt(out, "     ", "--disk-size=T",
 		  "\t\tSize T of the disk image in bytes, or with a K, M or G suffix");
 	fprintf(out, "                 \t\t(default: smallest size that fits the programmed data)\n");
+#ifdef __linux__
+	usage_opt(out, "     ", "--disk-device=T",
+		  "\t\tWrite physical partition 0 to the local block device T instead");
+	fprintf(out, "                 \t\tof a disk image (<prog.mbn> may be omitted)\n");
+#endif
 	usage_opt(out, " ", "-f, --allow-missing", "\t\tAllow skipping of missing files during flashing");
 	usage_opt(out, " ", "-s, --storage=T", "\t\tSet target storage type T: <emmc|nand|nvme|sata|spinor|ufs>");
 	usage_opt(out, " ", "-l, --finalize-provisioning", "\tProvision the target storage");
@@ -226,6 +232,9 @@ int qdl_parse_args(int argc, char **argv, struct qdl_opts *opts)
 		{"skipblock", required_argument, 0, OPT_SKIPBLOCK},
 		{"disk-image", required_argument, 0, OPT_DISK_IMAGE},
 		{"disk-size", required_argument, 0, OPT_DISK_SIZE},
+#ifdef __linux__
+		{"disk-device", required_argument, 0, OPT_DISK_DEVICE},
+#endif
 		{"help", no_argument, 0, 'h'},
 		{0, 0, 0, 0}
 	};
@@ -320,10 +329,22 @@ int qdl_parse_args(int argc, char **argv, struct qdl_opts *opts)
 					optarg);
 			break;
 		case OPT_DISK_IMAGE:
+			if (opts->image_path && opts->image_device)
+				ux_diex(1, "--disk-image and --disk-device cannot be combined");
 			opts->image_path = optarg;
 			/* the image is produced by the simulated device */
 			opts->dev_type = QDL_DEVICE_SIM;
 			break;
+#ifdef __linux__
+		case OPT_DISK_DEVICE:
+			if (opts->image_path && !opts->image_device)
+				ux_diex(1, "--disk-image and --disk-device cannot be combined");
+			/* the simulated device writes the image to the block device */
+			opts->image_path = optarg;
+			opts->image_device = true;
+			opts->dev_type = QDL_DEVICE_SIM;
+			break;
+#endif
 		case OPT_DISK_SIZE:
 			if (parse_size(optarg, &opts->image_size) < 0)
 				ux_diex(1, "invalid --disk-size \"%s\" (expected <bytes>[K|M|G])",
@@ -340,9 +361,17 @@ int qdl_parse_args(int argc, char **argv, struct qdl_opts *opts)
 
 	if (opts->image_size && !opts->image_path)
 		ux_diex(1, "--disk-size requires --disk-image");
+#ifdef __linux__
+	if (opts->image_size && opts->image_device)
+		ux_diex(1, "--disk-size cannot be used with --disk-device, the size of the device is used");
+#endif
 
-	/* at least 2 non optional args required */
-	if ((optind + 2) > argc) {
+	/*
+	 * At least 2 non optional args required, the programmer and what to
+	 * flash. A disk image, also one written to a block device, can be
+	 * written without the programmer.
+	 */
+	if ((optind + (opts->image_path ? 1 : 2)) > argc) {
 		print_usage(stderr);
 		return QDL_ARGS_ERROR;
 	}

@@ -9,7 +9,16 @@
  * in a file, producing an image of the flashed storage that can be written
  * to an SD card or eMMC as is. The image models one flat block device, so
  * only physical partition 0 can be addressed.
+ *
+ * On Linux, with --disk-device, the image can also be written in place to
+ * such a block device, an SD card in a reader for instance, sized as the
+ * device is.
  */
+#ifdef __linux__
+/* sync_file_range() */
+#define _GNU_SOURCE
+#endif
+
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -33,6 +42,17 @@
 #include <windows.h>
 #endif
 
+#ifdef __linux__
+#include <sys/ioctl.h>
+#include <linux/fs.h>
+#endif
+
+/*
+ * Data written to a block device is pushed out in windows of this size,
+ * keeping at most two of them in flight. See image_writeback().
+ */
+#define IMAGE_WRITEBACK_CHUNK	(8 * 1024 * 1024)
+
 #define IMAGE_NUM_DISK_SECTORS	"NUM_DISK_SECTORS"
 #define IMAGE_CRC32_PREFIX	"CRC32("
 #define IMAGE_IO_CHUNK		(1024 * 1024)
@@ -43,6 +63,14 @@ struct qdl_image {
 	char *tmp_path;
 	uint64_t size;
 	int fd;
+	bool device;
+	unsigned int sector_size;	/* of a block device, 0 for a file */
+
+	/* Block device writeback: data not yet submitted, and in flight */
+	uint64_t wb_start;
+	uint64_t wb_end;
+	uint64_t inflight_start;
+	uint64_t inflight_len;
 };
 
 static int image_parse_number(const char *str, const char **end, uint64_t *value)
@@ -202,16 +230,92 @@ static int image_seek(struct qdl_image *image, uint64_t offset, uint64_t len)
 	return 0;
 }
 
+#ifdef __linux__
+/*
+ * Submit the pending window for writeback, then wait for the one submitted
+ * before it to reach the device and drop it from the page cache.
+ */
+static int image_writeback_submit(struct qdl_image *image)
+{
+	uint64_t len = image->wb_end - image->wb_start;
+
+	if (!len)
+		return 0;
+
+	if (sync_file_range(image->fd, (off_t)image->wb_start, (off_t)len,
+			    SYNC_FILE_RANGE_WRITE) < 0)
+		goto err;
+
+	if (image->inflight_len) {
+		if (sync_file_range(image->fd, (off_t)image->inflight_start,
+				    (off_t)image->inflight_len,
+				    SYNC_FILE_RANGE_WAIT_BEFORE |
+				    SYNC_FILE_RANGE_WRITE |
+				    SYNC_FILE_RANGE_WAIT_AFTER) < 0)
+			goto err;
+
+		posix_fadvise(image->fd, (off_t)image->inflight_start,
+			      (off_t)image->inflight_len, POSIX_FADV_DONTNEED);
+	}
+
+	image->inflight_start = image->wb_start;
+	image->inflight_len = len;
+	image->wb_start = image->wb_end;
+
+	return 0;
+
+err:
+	ux_err("failed to write %s: %s\n", image->path, strerror(errno));
+
+	return -1;
+}
+#endif
+
+/*
+ * Left to itself the kernel caches as much written data as memory allows,
+ * which for a build on a large host means all of it: writing appears to be
+ * done in no time, then the final sync takes as long as the device needs
+ * for the whole build, with nothing to show for it. Push data written to a
+ * block device out as it comes instead, so that writing proceeds at the pace
+ * of the device and the progress reported is the one actually made. Only a
+ * window of each in flight, the final sync has little left to do.
+ */
+static int image_writeback(struct qdl_image *image, uint64_t offset, size_t len)
+{
+#ifdef __linux__
+	if (!image->device)
+		return 0;
+
+	/* A write elsewhere, a patch for instance, starts a window of its own */
+	if (offset != image->wb_end) {
+		if (image_writeback_submit(image) < 0)
+			return -1;
+		image->wb_start = offset;
+	}
+	image->wb_end = offset + len;
+
+	if (image->wb_end - image->wb_start >= IMAGE_WRITEBACK_CHUNK)
+		return image_writeback_submit(image);
+#else
+	(void)image;
+	(void)offset;
+	(void)len;
+#endif
+
+	return 0;
+}
+
 int image_write(struct qdl_image *image, uint64_t offset, const void *buf, size_t len)
 {
 	const char *ptr = buf;
+	size_t left = len;
 	ssize_t n;
 
 	if (image_seek(image, offset, len) < 0)
 		return -1;
 
-	while (len > 0) {
-		n = write(image->fd, ptr, len);
+	while (left > 0) {
+		n = write(image->fd, ptr, left);
 		if (n < 0 && errno == EINTR)
 			continue;
 		if (n <= 0) {
@@ -220,10 +324,10 @@ int image_write(struct qdl_image *image, uint64_t offset, const void *buf, size_
 		}
 
 		ptr += n;
-		len -= n;
+		left -= n;
 	}
 
-	return 0;
+	return image_writeback(image, offset, len);
 }
 
 int image_read(struct qdl_image *image, uint64_t offset, void *buf, size_t len)
@@ -287,7 +391,7 @@ int image_zero(struct qdl_image *image, uint64_t offset, uint64_t len)
 		return -1;
 
 	/* Dropping all the data is cheaper than looking for it */
-	if (offset == 0 && len == image->size) {
+	if (!image->device && offset == 0 && len == image->size) {
 		if (image_resize(image, 0) < 0)
 			return -1;
 		return image_resize(image, image->size);
@@ -790,6 +894,109 @@ err_free:
 	return NULL;
 }
 
+#ifdef __linux__
+/**
+ * image_is_device() - check if @path names a block device
+ * @path: file the image is going to be written to
+ *
+ * Returns: true if @path exists and is a block device.
+ */
+bool image_is_device(const char *path)
+{
+	struct stat st;
+
+	return !stat(path, &st) && S_ISBLK(st.st_mode);
+}
+
+/**
+ * image_open_device() - write the disk image to a block device in place
+ * @path: block device
+ *
+ * The device is opened exclusively, which the kernel refuses while any of
+ * its partitions is mounted. Its content is overwritten as the run goes,
+ * so unlike an image file a failed run leaves it partially written.
+ *
+ * Returns: the image, sized like the device and with its logical sector
+ * size, see image_sector_size(), or NULL with the error reported on failure.
+ */
+struct qdl_image *image_open_device(const char *path)
+{
+	struct qdl_image *image;
+	uint64_t size;
+	int ssz;
+	int fd;
+
+	fd = open(path, O_RDWR | O_EXCL | O_CLOEXEC);
+	if (fd < 0) {
+		ux_err("failed to open %s: %s%s\n", path, strerror(errno),
+		       errno == EBUSY ? " (is it mounted?)" : "");
+		return NULL;
+	}
+
+	if (ioctl(fd, BLKGETSIZE64, &size) < 0 || ioctl(fd, BLKSSZGET, &ssz) < 0) {
+		ux_err("failed to query the size of %s: %s\n", path, strerror(errno));
+		goto err_close;
+	}
+
+	image = calloc(1, sizeof(*image));
+	if (!image)
+		goto err_close;
+
+	/* Errors refer to the file being written, which is the device itself */
+	image->path = strdup(path);
+	image->tmp_path = strdup(path);
+	if (!image->path || !image->tmp_path) {
+		free(image->tmp_path);
+		free(image->path);
+		free(image);
+		goto err_close;
+	}
+
+	image->fd = fd;
+	image->size = size;
+	image->device = true;
+	image->sector_size = ssz;
+
+	return image;
+
+err_close:
+	close(fd);
+
+	return NULL;
+}
+
+/* Finish writing to a block device, which stays there whatever happened */
+static int image_close_device(struct qdl_image *image, bool keep)
+{
+	int ret = 0;
+
+	if (fsync(image->fd) < 0 && keep) {
+		ux_err("failed to write %s: %s\n", image->path, strerror(errno));
+		ret = -1;
+	}
+
+	/*
+	 * Have the kernel pick up the partition table just written, as it
+	 * would otherwise keep presenting the partitions found before the run.
+	 */
+	if (keep && !ret && ioctl(image->fd, BLKRRPART) < 0)
+		ux_warn("unable to reread the partition table of %s (%s), "
+			"it is picked up once the device is attached again\n",
+			image->path, strerror(errno));
+
+	if (close(image->fd) < 0 && keep && !ret) {
+		ux_err("failed to write %s: %s\n", image->path, strerror(errno));
+		ret = -1;
+	}
+
+	free(image->tmp_path);
+	free(image->path);
+	free(image);
+
+	return ret;
+}
+#endif
+
 /**
  * image_close() - finish the disk image
  * @image: disk image, may be NULL
@@ -804,6 +1011,11 @@ int image_close(struct qdl_image *image, bool keep)
 
 	if (!image)
 		return 0;
+
+#ifdef __linux__
+	if (image->device)
+		return image_close_device(image, keep);
+#endif
 
 	if (close(image->fd) < 0 && keep) {
 		ux_err("failed to write %s: %s\n", image->tmp_path, strerror(errno));
@@ -845,3 +1057,15 @@ uint64_t image_size(struct qdl_image *image)
 {
 	return image->size;
 }
+
+bool image_on_device(struct qdl_image *image)
+{
+	return image->device;
+}
+
+#ifdef __linux__
+unsigned int image_sector_size(struct qdl_image *image)
+{
+	return image->sector_size;
+}
+#endif

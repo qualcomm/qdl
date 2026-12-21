@@ -20,9 +20,15 @@ int image_plan(struct list_head *ops, const char *path,
 	       unsigned int *sector_size, uint64_t *min_size);
 
 struct qdl_image *image_create(const char *path, uint64_t size);
+#ifdef __linux__
+bool image_is_device(const char *path);
+struct qdl_image *image_open_device(const char *path);
+unsigned int image_sector_size(struct qdl_image *image);
+#endif
 int image_close(struct qdl_image *image, bool keep);
 const char *image_path(struct qdl_image *image);
 uint64_t image_size(struct qdl_image *image);
+bool image_on_device(struct qdl_image *image);
 
 int image_sector_offset(struct qdl_image *image, const char *expr,
 			unsigned int sector_size, uint64_t *offset);

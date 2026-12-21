@@ -246,6 +246,17 @@ static void test_disk_image(void **state)
 	static const char *const suffix[] = {
 		"qdl", "--disk-image=disk.img", "--disk-size", "16G", "prog", "f", NULL
 	};
+	static const char *const no_prog[] = {
+		"qdl", "--disk-image=disk.img", "f", NULL
+	};
+	static const char *const nothing[] = {
+		"qdl", "--disk-image=disk.img", NULL
+	};
+#ifdef __linux__
+	static const char *const device[] = {
+		"qdl", "--disk-device", "/dev/sdx", "--backend", "usb", "f", NULL
+	};
+#endif
 	struct qdl_opts o;
 	(void)state;
 
@@ -260,6 +271,19 @@ static void test_disk_image(void **state)
 
 	assert_int_equal(parse(&o, suffix), QDL_ARGS_OK);
 	assert_true(o.image_size == 16ULL << 30);
+
+	/* The programmer is optional, what to flash is not */
+	assert_int_equal(parse(&o, no_prog), QDL_ARGS_OK);
+	assert_false(o.image_device);
+	assert_int_equal(parse_silent(&o, nothing), QDL_ARGS_ERROR);
+
+#ifdef __linux__
+	/* --disk-device writes the image to a block device, in a dry run too */
+	assert_int_equal(parse(&o, device), QDL_ARGS_OK);
+	assert_string_equal(o.image_path, "/dev/sdx");
+	assert_true(o.image_device);
+	assert_int_equal(o.dev_type, QDL_DEVICE_SIM);
+#endif
 }
 
 static void test_flags_and_values(void **state)

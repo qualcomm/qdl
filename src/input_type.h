@@ -23,6 +23,7 @@ enum {
 };
 
 int detect_type(const char *verb);
+bool qdl_is_flash_input(const char *arg);
 bool qdl_is_contents_xml(const char *filename);
 
 #endif

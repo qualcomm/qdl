@@ -2090,8 +2090,6 @@ int firehose_run(struct qdl_device *qdl, struct list_head *ops)
 
 	memset(&firehose_stats, 0, sizeof(firehose_stats));
 
-	ux_info_tag(UX_TAG_FIREHOSE, "waiting for Firehose programmer...\n");
-
 	ret = firehose_execute_ops(qdl, ops);
 	if (!ret)
 		firehose_summary(firehose_now_ms() - t0);

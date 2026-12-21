@@ -496,7 +496,10 @@ static int sim_open(struct qdl_device *qdl, const char *serial __unused)
 {
 	struct qdl_device_sim *qdl_sim = container_of(qdl, struct qdl_device_sim, base);
 
-	if (qdl_sim->image)
+	if (qdl_sim->image && image_on_device(qdl_sim->image))
+		ux_info("Writing a disk image to block device %s instead of flashing a device\n",
+			image_path(qdl_sim->image));
+	else if (qdl_sim->image)
 		ux_info("This is a dry-run execution of QDL. Writing a disk image to %s instead of flashing a device\n",
 			image_path(qdl_sim->image));
 	else
