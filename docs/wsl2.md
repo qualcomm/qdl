@@ -38,7 +38,30 @@ usbipd.exe attach --wsl --busid <BUSID>
 ```
 
 Once attached, the device appears in WSL (check with `lsusb` for a `05c6:`
-device). If flashing through the libusb backend over usbipd-win stalls on
+device).
+
+## USB bulk write chunk size
+
+QDL automatically detects WSL at startup by reading `/proc/version` and reduces
+the USB bulk write chunk size from the default 1 MB to 16 KB. The WSL VHCI
+driver wraps each USB URB in a network message sent over the loopback interface
+to usbipd-win; a 1 MB URB exceeds what the VHCI driver can allocate
+(`LIBUSB_ERROR_NO_MEM`), causing QDL to abort with:
+
+```
+qdl: bulk write failed: Insufficient memory
+```
+
+The 16 KB default is safe on all known usbipd-win versions. If your setup
+tolerates larger transfers and you want faster flashing, override it:
+
+```bash
+qdl --out-chunk-size 65536 ...
+```
+
+## ZLP stall
+
+If flashing through the libusb backend over usbipd-win stalls on
 explicit zero-length OUT packets, run QDL with `--no-zlp-aware-host`. For VIP
 flashing, regenerate the digest tables with `--no-zlp-aware-host` and sign them
 again before flashing.

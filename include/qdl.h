@@ -232,6 +232,8 @@ struct qdl_incdir {
 	struct list_head node;
 };
 
+#define MAX_WSL_USBFS_BULK_SIZE	(16 * 1024)
+
 extern bool qdl_debug;
 
 #endif
