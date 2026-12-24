@@ -228,12 +228,15 @@ def test_contents_xml(qdl, work, payloads):
 
     write_relative_sahara_xml(work / "sahara.xml")
     write_contents_xml(xml)
-    run_qdl(qdl, "create-sahara-archive", str(out), str(xml))
 
-    assert_archive(out, {
-        "13:prog.elf": payloads["prog.elf"],
-        "38:cfg.elf": payloads["cfg.elf"],
-    })
+    for name in [str(xml), "contents.xml", "./contents.xml",
+                 f"../{work.name}/contents.xml"]:
+        run_qdl(qdl, "create-sahara-archive", str(out), name, cwd=work)
+        assert_archive(out, {
+            "13:prog.elf": payloads["prog.elf"],
+            "38:cfg.elf": payloads["cfg.elf"],
+        })
+        out.unlink()
 
 
 def test_contents_xml_selector(qdl, work):

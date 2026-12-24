@@ -163,8 +163,13 @@ void qdl_pathbuf_dirname(struct pathbuf *path)
 	}
 
 	sep = qdl_pathbuf_last_sep(path->buf);
-	if (!sep)
+	if (!sep) {
+		/* A bare name is in the current directory */
+		path->buf[0] = '.';
+		path->buf[1] = '\0';
+		path->len = 1;
 		return;
+	}
 
 	if ((size_t)(sep - path->buf) < root_len) {
 		path->buf[root_len] = '\0';

@@ -53,7 +53,10 @@ static void test_dirname_posix_absolute(void **state)
 static void test_dirname_relative(void **state)
 {
 	(void)state;
-	assert_dirname("foo", "foo", true);
+	assert_dirname("foo", ".", true);
+	assert_dirname("foo", ".", false);
+	assert_dirname("foo/", ".", true);
+	assert_dirname("./foo", ".", true);
 	assert_dirname("foo/bar", "foo", true);
 	assert_dirname("foo/bar/", "foo", true);
 }
