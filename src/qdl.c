@@ -534,6 +534,7 @@ static int qdl_cmd_reset(struct list_head *ops)
 static int qdl_create_zip(int argc, char **argv)
 {
 	struct sahara_image images[MAPPING_SZ] = {};
+	struct list_head incdirs = LIST_INIT(incdirs);
 	struct list_head ops = LIST_INIT(ops);
 	const char *zipfile = argv[1];
 	char *specifier;
@@ -558,7 +559,7 @@ static int qdl_create_zip(int argc, char **argv)
 		return 1;
 	}
 
-	ret = contents_load(&ops, filename, specifier, images, NULL);
+	ret = contents_load(&ops, filename, specifier, images, &incdirs);
 	if (ret < 0)
 		goto out_free_filename;
 
