@@ -352,6 +352,8 @@ static int contents_parse_entry(struct contents *contents, xmlNode *node,
 		if (!path)
 			return -1;
 		flavor = (char *)xmlGetProp(child, (xmlChar *)"flavor");
+		if (!flavor)
+		    flavor = (char *)xmlGetProp(node, (xmlChar *)"flavor");
 
 		qdl_pathbuf_dup(&file_path, build_root);
 		ret = qdl_pathbuf_push(&file_path, path);
